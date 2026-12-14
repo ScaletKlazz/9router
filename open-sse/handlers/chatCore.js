@@ -346,6 +346,20 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // system/tools/messages, and a stale anchor costs a full prefix rewrite.
   if (passthrough && clientTool === "claude") anchorClaudeCache(translatedBody);
 
+  // A forced-streaming provider must actually receive stream:true. Setting only
+  // the local `stream` flag left a non-stream client's `stream:false` (or a
+  // missing field) on the wire, so OpenAI answered plain JSON, the SSE→JSON
+  // bridge skipped it, and the client got JSON + "data: [DONE]" as an event
+  // stream — every dashboard model test and non-stream call failed on a 200.
+  if (providerRequiresStreaming && (finalFormat === FORMATS.OPENAI || finalFormat === FORMATS.OPENAI_RESPONSES) && translatedBody.stream !== true) {
+    translatedBody.stream = true;
+    // Chat Completions only reports usage on a stream when asked; the client
+    // wanted one JSON body with usage, so request the trailing usage chunk.
+    if (finalFormat === FORMATS.OPENAI && provider === "openai" && translatedBody.stream_options === undefined) {
+      translatedBody.stream_options = { include_usage: true };
+    }
+  }
+
   const executor = getExecutor(provider);
   trackPendingRequest(model, provider, connectionId, true);
   appendRequestLog({ model, provider, connectionId, status: "PENDING" }).catch(() => { });
@@ -540,8 +554,10 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     if (result) { streamController.handleComplete(); return result; }
   }
 
-  // True non-streaming response
-  if (!stream) {
+  // True non-streaming response. Also covers a forced-streaming upstream that
+  // answered plain JSON anyway: piping that through the SSE handler would hand
+  // a JSON client an unparseable event stream.
+  if (!stream || (!clientRequestedStreaming && !(providerResponse.headers.get("content-type") || "").includes("text/event-stream") && (providerResponse.headers.get("content-type") || "").includes("application/json"))) {
     const result = await handleNonStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, reqLogger, toolNameMap, customToolNames, trackDone, appendLog });
     streamController.handleComplete();
     return result;

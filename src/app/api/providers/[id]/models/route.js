@@ -105,6 +105,18 @@ const appendCodexReviewModels = (models) => models.flatMap((model) => {
   ];
 });
 
+// OpenAI /v1/models lists every model the key can reach: chat models next to
+// embeddings, TTS/STT, image, moderation and realtime ones. The provider page
+// shows this list as its LLM catalog, so keep only Chat Completions models.
+const OPENAI_NON_CHAT_MODEL = /(embedding|whisper|tts|transcribe|dall-e|gpt-image|image|moderation|realtime|audio|search|babbage|davinci|sora|computer-use|codex-mini)/i;
+const parseOpenAIChatModels = (data) => parseOpenAIStyleModels(data)
+  .filter((model) => {
+    const id = model?.id;
+    return typeof id === "string" && /^(gpt-|o\d|chatgpt-)/i.test(id) && !OPENAI_NON_CHAT_MODEL.test(id);
+  })
+  .sort((a, b) => (b.created || 0) - (a.created || 0) || String(a.id).localeCompare(String(b.id)))
+  .map((model) => ({ ...model, name: model.name || model.id }));
+
 const parseCodexModels = (data) => appendCodexReviewModels(parseOpenAIStyleModels(data));
 
 const createOpenAIModelsConfig = (url) => ({
@@ -313,7 +325,7 @@ const PROVIDER_MODELS_CONFIG = {
         }));
     }
   },
-  openai: createOpenAIModelsConfig("https://api.openai.com/v1/models"),
+  openai: { ...createOpenAIModelsConfig("https://api.openai.com/v1/models"), parseResponse: parseOpenAIChatModels },
   openrouter: createOpenAIModelsConfig("https://openrouter.ai/api/v1/models"),
   nous: {
     ...createOpenAIModelsConfig(NOUS_MODELS_URL),
