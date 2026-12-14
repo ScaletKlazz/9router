@@ -2,6 +2,16 @@
 import { PROVIDERS } from "../providers/index.js";
 export { PROVIDERS, PROVIDER_OAUTH } from "../providers/index.js";
 
+// Fallback config for providers without a registry transport. It used to be
+// PROVIDERS.openai verbatim; the OpenAI provider now speaks the Responses API,
+// so pin the fallback to the Chat Completions wire it always assumed.
+export const DEFAULT_PROVIDER_CONFIG = {
+  ...PROVIDERS.openai,
+  format: "openai",
+  baseUrl: "https://api.openai.com/v1/chat/completions",
+  thinkingFormats: undefined,
+};
+
 export const OLLAMA_LOCAL_DEFAULT_HOST = "http://localhost:11434";
 
 export function resolveOllamaLocalHost(credentials) {

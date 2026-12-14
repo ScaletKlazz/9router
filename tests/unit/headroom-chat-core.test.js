@@ -160,7 +160,8 @@ describe("handleChatCore Headroom diagnostics", () => {
     expect(logs).not.toContain("abc123");
   });
 
-  it.each([["openai", "gpt-4o"], ["commandcode", "test-model"]])("sends Headroom-compressed messages to the %s executor", async (provider, model) => {
+  // "openai" now speaks the Responses API; a generic compatible node keeps the Chat body shape.
+  it.each([["openai-compatible-chat-test", "gpt-4o"], ["commandcode", "test-model"]])("sends Headroom-compressed messages to the %s executor", async (provider, model) => {
     const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
     const original = "very large context that should be replaced";
     const compressed = "compressed context";
@@ -308,7 +309,7 @@ describe("handleChatCore Headroom diagnostics", () => {
 
     await handleChatCore({
       body: { model: "gpt-4o", stream: false, messages: [{ role: "user", content: original }], tools },
-      modelInfo: { provider: "openai", model: "gpt-4o" },
+      modelInfo: { provider: "openai-compatible-chat-test", model: "gpt-4o" },
       credentials: { apiKey: "test-key", providerSpecificData: {} },
       log,
       connectionId: "test-conn",
@@ -388,7 +389,7 @@ describe("handleChatCore Headroom diagnostics", () => {
 
     await handleChatCore({
       body: { model: "gpt-4o", stream: false, messages },
-      modelInfo: { provider: "openai", model: "gpt-4o" },
+      modelInfo: { provider: "openai-compatible-chat-test", model: "gpt-4o" },
       credentials: { apiKey: "test-key", providerSpecificData: {} },
       log,
       connectionId: "test-conn",

@@ -1,4 +1,4 @@
-import { PROVIDERS } from "../config/providers.js";
+import { PROVIDERS, DEFAULT_PROVIDER_CONFIG } from "../config/providers.js";
 import { OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE } from "../providers/shared.js";
 import { ROLE } from "../translator/schema/roles.js";
 
@@ -116,7 +116,7 @@ function getProviderConfig(provider, credentials = null) {
   if (isOpenAICompatible(provider)) {
     const apiType = resolveOpenAICompatibleApiType(provider, credentials);
     return {
-      ...PROVIDERS.openai,
+      ...DEFAULT_PROVIDER_CONFIG,
       format: apiType === "responses" ? "openai-responses" : "openai",
       baseUrl: OPENAI_COMPATIBLE_DEFAULTS.baseUrl,
     };
@@ -128,7 +128,7 @@ function getProviderConfig(provider, credentials = null) {
       baseUrl: ANTHROPIC_COMPATIBLE_DEFAULTS.baseUrl,
     };
   }
-  return PROVIDERS[provider] || PROVIDERS.openai;
+  return PROVIDERS[provider] || DEFAULT_PROVIDER_CONFIG;
 }
 
 // Get target format for provider

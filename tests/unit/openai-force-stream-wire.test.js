@@ -1,5 +1,5 @@
-// OpenAI (forceStream) must get stream:true on the wire, and a JSON client must
-// get one parseable chat.completion back whatever the upstream answered.
+// OpenAI (forceStream, Responses API) must get stream:true on the wire, and a JSON
+// client must get one parseable chat.completion back whatever the upstream answered.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
@@ -101,27 +101,31 @@ describe("openai forced streaming on the wire", { timeout: 30_000 }, () => {
   beforeEach(() => fetchMock.mockReset());
 
   it.each([false, undefined])("sends stream:true and returns JSON when the client sends stream=%s", async (stream) => {
-    fetchMock.mockImplementation(async () => sse([
-      chunk({ role: "assistant", content: "Hel" }),
-      chunk({ content: "lo" }, "stop"),
-      { id: "chatcmpl-1", object: "chat.completion.chunk", created: 1, model: "gpt-5.5", choices: [], usage: { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 } },
-    ]));
+    // OpenAI API key now speaks the Responses API, so the upstream answers Responses SSE.
+    fetchMock.mockImplementation(async () => new Response([
+      { type: "response.created", response: { id: "resp_1", object: "response", status: "in_progress", model: "gpt-5.5", output: [] } },
+      { type: "response.output_text.delta", item_id: "msg_1", output_index: 0, content_index: 0, delta: "Hel" },
+      { type: "response.output_text.delta", item_id: "msg_1", output_index: 0, content_index: 0, delta: "lo" },
+      { type: "response.output_item.done", output_index: 0, item: { id: "msg_1", type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello" }] } },
+      { type: "response.completed", response: { id: "resp_1", object: "response", status: "completed", model: "gpt-5.5", output: [{ id: "msg_1", type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello" }] }], usage: { input_tokens: 8, output_tokens: 2, total_tokens: 10 } } },
+    ].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { status: 200, headers: { "content-type": "text/event-stream" } }));
     const { handleChatCore } = await import("../../open-sse/handlers/chatCore.js");
     const result = await handleChatCore(makeOptions(stream));
 
     expect(sentBody().stream).toBe(true);
-    expect(sentBody().stream_options).toEqual({ include_usage: true });
     expect(result.response.headers.get("content-type")).toContain("application/json");
     const out = JSON.parse(await result.response.text());
     expect(out.choices[0].message.content).toBe("Hello");
-    expect(out.usage.total_tokens).toBe(10);
+    // 9router reports prompt_tokens with its fixed usage buffer (usageTracking.js).
+    expect(out.usage.completion_tokens).toBe(2);
+    expect(out.usage.prompt_tokens).toBeGreaterThanOrEqual(8);
   });
 
   it("still returns parseable JSON when the upstream answers JSON anyway", async () => {
     fetchMock.mockImplementation(async () => json({
-      id: "chatcmpl-1", object: "chat.completion", created: 1, model: "gpt-5.5",
-      choices: [{ index: 0, message: { role: "assistant", content: "Hello!" }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 },
+      id: "resp_1", object: "response", created_at: 1, model: "gpt-5.5", status: "completed",
+      output: [{ id: "msg_1", type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello!" }] }],
+      usage: { input_tokens: 8, output_tokens: 2, total_tokens: 10 },
     }));
     const { handleChatCore } = await import("../../open-sse/handlers/chatCore.js");
     const result = await handleChatCore(makeOptions(false));
@@ -129,11 +133,19 @@ describe("openai forced streaming on the wire", { timeout: 30_000 }, () => {
     expect(result.response.headers.get("content-type")).toContain("application/json");
     const text = await result.response.text();
     expect(text).not.toContain("[DONE]");
-    expect(JSON.parse(text).choices[0].message.content).toBe("Hello!");
+    const out = JSON.parse(text);
+    expect(out.object).toBe("chat.completion");
+    expect(out.choices[0].message.content).toBe("Hello!");
+    // 9router reports prompt_tokens with its fixed usage buffer (usageTracking.js).
+    expect(out.usage.completion_tokens).toBe(2);
+    expect(out.usage.prompt_tokens).toBeGreaterThanOrEqual(8);
   });
 
   it("keeps streaming clients on SSE without adding stream_options", async () => {
-    fetchMock.mockImplementation(async () => sse([chunk({ role: "assistant", content: "Hi" }, "stop")]));
+    fetchMock.mockImplementation(async () => new Response([
+      { type: "response.output_text.delta", item_id: "msg_1", output_index: 0, content_index: 0, delta: "Hi" },
+      { type: "response.completed", response: { id: "resp_1", object: "response", status: "completed", model: "gpt-5.5", output: [], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+    ].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { status: 200, headers: { "content-type": "text/event-stream" } }));
     const { handleChatCore } = await import("../../open-sse/handlers/chatCore.js");
     const result = await handleChatCore(makeOptions(true));
 

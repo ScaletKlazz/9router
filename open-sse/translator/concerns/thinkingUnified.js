@@ -141,6 +141,9 @@ function resolveFormat(targetFormat, model, provider) {
     ? PROVIDERS[provider]?.transports?.find((t) => t.format === targetFormat)?.thinkingFormat
     : null;
   if (transportFmt) return transportFmt;
+  // Per-target override on a single-endpoint provider (OpenAI API key on /v1/responses).
+  const targetFmt = provider ? PROVIDERS[provider]?.thinkingFormats?.[targetFormat] : null;
+  if (targetFmt) return targetFmt;
   const providerFmt = provider ? PROVIDERS[provider]?.thinkingFormat : null;
   if (providerFmt) return providerFmt;
   const caps = getCapabilitiesForModel(provider, model);
@@ -298,6 +301,21 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
           : {};
         body.reasoning = { ...current, effort: normalizeOpenAILevel(level, supportedLevels) };
         if (!body.reasoning.summary) body.reasoning.summary = "auto";
+      }
+      delete body.reasoning_effort;
+      break;
+    }
+    case "openai-responses-native": {
+      // First-party OpenAI /v1/responses. Unlike strict third-party Responses
+      // gateways, "none" is a real effort here (GPT-5.x/6 reason by default, so
+      // omitting reasoning would NOT turn it off). summary is left to the
+      // finalizer: OpenAI rejects reasoning.summary for unverified orgs.
+      const level = none && canDisable ? "none" : toLevel(eff);
+      if (level) {
+        const current = body.reasoning && typeof body.reasoning === "object" && !Array.isArray(body.reasoning)
+          ? body.reasoning
+          : {};
+        body.reasoning = { ...current, effort: level === "none" ? "none" : normalizeOpenAILevel(level, supportedLevels) };
       }
       delete body.reasoning_effort;
       break;

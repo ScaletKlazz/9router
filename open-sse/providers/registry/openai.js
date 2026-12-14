@@ -23,9 +23,16 @@ export default {
     ],
     defaultMode: "auto",
   },
+  // API-key requests default to the Responses API. Current GPT models reject
+  // function tools with reasoning on Chat Completions (#4031), and Responses is
+  // OpenAI's primary wire. Chat Completions clients are translated to it.
   transport: {
-    baseUrl: "https://api.openai.com/v1/chat/completions",
+    baseUrl: "https://api.openai.com/v1/responses",
+    format: "openai-responses",
     forceStream: true,
+    // First-party Responses: nested reasoning.effort, and "none" is a real level.
+    // Keyed by target wire so a Chat-format body still gets reasoning_effort.
+    thinkingFormats: { "openai-responses": "openai-responses-native" },
   },
   models: [
     { id: "gpt-5.5", name: "GPT-5.5" },

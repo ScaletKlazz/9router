@@ -31,6 +31,7 @@ import { compressMessages, formatRtkLog } from "../rtk/index.js";
 import { compressWithHeadroom, formatHeadroomLog, formatHeadroomSizeLog, isHeadroomPhantomSavings } from "../rtk/headroom.js";
 import { compressWithPxpipe } from "../rtk/pxpipe.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
+import { finalizeOpenAIResponsesRequest } from "../translator/concerns/openaiResponses.js";
 import { stripUnsupportedModalities } from "../translator/concerns/modality.js";
 import { prefetchRemoteImages } from "../translator/concerns/prefetch.js";
 import { defaultClaudeToolType, shouldDefaultClaudeToolType } from "../translator/concerns/toolCall.js";
@@ -195,6 +196,22 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     } catch (e) { log?.warn?.("MODALITY", `image prefetch failed: ${e.message}`); }
   }
 
+  // Snapshot what the OpenAI Responses finalizer needs before translation
+  // mutates/rebuilds the body (applyThinking strips the client's reasoning).
+  const openaiResponsesHints = provider === "openai"
+    ? {
+        reasoningSummary: typeof body?.reasoning?.summary === "string" ? body.reasoning.summary : undefined,
+        chatBody: sourceFormat === FORMATS.OPENAI && body && typeof body === "object"
+          ? {
+              tool_choice: body.tool_choice, parallel_tool_calls: body.parallel_tool_calls,
+              response_format: body.response_format, verbosity: body.verbosity,
+              metadata: body.metadata, user: body.user, safety_identifier: body.safety_identifier,
+              prompt_cache_retention: body.prompt_cache_retention, store: body.store, top_logprobs: body.top_logprobs,
+            }
+          : null,
+      }
+    : null;
+
   let translatedBody;
   let toolNameMap;
   let customToolNames;
@@ -351,13 +368,15 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // missing field) on the wire, so OpenAI answered plain JSON, the SSE→JSON
   // bridge skipped it, and the client got JSON + "data: [DONE]" as an event
   // stream — every dashboard model test and non-stream call failed on a 200.
+  // OpenAI API key speaks the Responses API: apply the first-party shaping the
+  // shared Chat -> Responses translator leaves out (tool_choice, text.format,
+  // store:false continuity, allowed fields).
+  if (openaiResponsesHints && finalFormat === FORMATS.OPENAI_RESPONSES) {
+    translatedBody = finalizeOpenAIResponsesRequest(translatedBody, openaiResponsesHints);
+  }
+
   if (providerRequiresStreaming && (finalFormat === FORMATS.OPENAI || finalFormat === FORMATS.OPENAI_RESPONSES) && translatedBody.stream !== true) {
     translatedBody.stream = true;
-    // Chat Completions only reports usage on a stream when asked; the client
-    // wanted one JSON body with usage, so request the trailing usage chunk.
-    if (finalFormat === FORMATS.OPENAI && provider === "openai" && translatedBody.stream_options === undefined) {
-      translatedBody.stream_options = { include_usage: true };
-    }
   }
 
   const executor = getExecutor(provider);

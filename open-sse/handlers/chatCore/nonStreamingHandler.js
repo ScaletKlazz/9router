@@ -94,8 +94,52 @@ function openAICompletionToResponses(responseBody, customToolNames = null) {
 /**
  * Translate non-streaming response body from provider format → OpenAI format.
  */
+// Responses API JSON (object:"response") -> Chat Completions, for a Chat client
+// behind a Responses upstream that answered without streaming.
+function responsesBodyToChatCompletion(responseBody) {
+  const output = Array.isArray(responseBody?.output) ? responseBody.output : [];
+  let content = "";
+  let reasoning = "";
+  const toolCalls = [];
+  for (const item of output) {
+    if (item?.type === "message") {
+      for (const part of item.content || []) {
+        if (typeof part?.text === "string" && (part.type === "output_text" || part.type === "text")) content += part.text;
+      }
+    } else if (item?.type === "reasoning") {
+      for (const s of item.summary || []) if (typeof s?.text === "string") reasoning += s.text;
+    } else if (item?.type === "function_call") {
+      toolCalls.push({
+        id: item.call_id || item.id || `call_${toolCalls.length}`,
+        type: "function",
+        function: { name: item.name || "", arguments: typeof item.arguments === "string" ? item.arguments : JSON.stringify(item.arguments || {}) },
+      });
+    }
+  }
+  const message = { role: "assistant", content: content || (toolCalls.length ? null : "") };
+  if (reasoning) message.reasoning_content = reasoning;
+  if (toolCalls.length) message.tool_calls = toolCalls;
+  const usage = responseBody.usage || {};
+  const finishReason = toolCalls.length ? "tool_calls" : (responseBody.status === "incomplete" ? "length" : "stop");
+  return {
+    id: responseBody.id || `chatcmpl-${Date.now()}`,
+    object: "chat.completion",
+    created: responseBody.created_at || Math.floor(Date.now() / 1000),
+    model: responseBody.model || "unknown",
+    choices: [{ index: 0, message, finish_reason: finishReason }],
+    usage: {
+      prompt_tokens: usage.input_tokens || 0,
+      completion_tokens: usage.output_tokens || 0,
+      total_tokens: usage.total_tokens || (usage.input_tokens || 0) + (usage.output_tokens || 0),
+    },
+  };
+}
+
 export function translateNonStreamingResponse(responseBody, targetFormat, sourceFormat, customToolNames = null) {
   if (targetFormat === sourceFormat) return responseBody;
+  if (targetFormat === FORMATS.OPENAI_RESPONSES && sourceFormat === FORMATS.OPENAI && responseBody?.object === "response") {
+    return responsesBodyToChatCompletion(responseBody);
+  }
   // Provider responded in OpenAI Chat Completions shape but the client speaks
   // Responses API — convert so tool_calls/text surface as Responses `output`.
   if (targetFormat === FORMATS.OPENAI && sourceFormat === FORMATS.OPENAI_RESPONSES) {

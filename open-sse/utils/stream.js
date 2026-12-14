@@ -581,6 +581,16 @@ export function createSSEStream(options = {}) {
           streamDoneSent = true;
         }
 
+        // A Chat Completions client behind a Responses upstream (OpenAI API key)
+        // gets translated chunks; Responses SSE carries no [DONE], so add the
+        // sentinel Chat clients wait for, as the Chat passthrough always did.
+        if (provider === "openai" && sourceFormat === FORMATS.OPENAI && targetFormat === FORMATS.OPENAI_RESPONSES && !streamDoneSent) {
+          const doneOutput = "data: [DONE]\n\n";
+          reqLogger?.appendConvertedChunk?.(doneOutput);
+          controller.enqueue(sharedEncoder.encode(doneOutput));
+          streamDoneSent = true;
+        }
+
         finalizeStream();
       } catch (error) {
         console.log("Error in flush:", error);

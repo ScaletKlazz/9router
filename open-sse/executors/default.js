@@ -1,6 +1,6 @@
 import { BaseExecutor } from "./base.js";
 import { randomUUID } from "node:crypto";
-import { PROVIDERS, PROVIDER_OAUTH } from "../config/providers.js";
+import { PROVIDERS, PROVIDER_OAUTH, DEFAULT_PROVIDER_CONFIG } from "../config/providers.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE, mergeAnthropicBeta } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
 import { OAUTH_ENDPOINTS, buildKimiHeaders, NOUS_ATTRIBUTION } from "../config/appConstants.js";
@@ -111,7 +111,7 @@ const REFRESH_GRANTS = Object.fromEntries(
 
 export class DefaultExecutor extends BaseExecutor {
   constructor(provider) {
-    super(provider, PROVIDERS[provider] || PROVIDERS.openai);
+    super(provider, PROVIDERS[provider] || DEFAULT_PROVIDER_CONFIG);
   }
 
   // Gemini 4 long decode: a gemini-format request asking for more than one hop's output

@@ -2356,8 +2356,8 @@ exports[`GOLDEN buildUrl (default executor providers) > ollama → url (stream +
 
 exports[`GOLDEN buildUrl (default executor providers) > openai → url (stream + non-stream) 1`] = `
 {
-  "nonStream": "https://api.openai.com/v1/chat/completions",
-  "stream": "https://api.openai.com/v1/chat/completions",
+  "nonStream": "https://api.openai.com/v1/responses",
+  "stream": "https://api.openai.com/v1/responses",
 }
 `;
 
